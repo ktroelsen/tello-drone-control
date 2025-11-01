@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tello Drone Control Panel</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: 1fr 400px;
+            gap: 20px;
+            height: calc(100vh - 40px);
+        }
+
+        .main-panel {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 20px;
+            backdrop-filter: blur(10px);
+            display: flex;
+            flex-direction: column;
+        }
+
+        .control-panel {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 15px;
+            padding: 20px;
+            backdrop-filter: blur(10px);
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .video-container {
+            flex: 1;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        #videoCanvas {
+            max-width: 100%;
+            max-height: 100%;
+            border-radius: 10px;
+        }
+
+        .video-placeholder {
+            text-align: center;
+            color: rgba(255, 255, 255, 0.7);
+        }
+
+        .connection-status {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .status-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #ff4757;
+            transition: background 0.3s ease;
+        }
+
+        .status-indicator.connected {
+            background: #2ed573;
+        }
+
+        .control-section {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            padding: 15px;
+        }
+
+        .control-section h3 {
+            margin-bottom: 15px;
+            color: #ffffff;
+            font-size: 1.1em;
+        }
+
+        .button-group {
+            display: grid;
+            gap: 10px;
+        }
+
+        .flight-controls {
+            grid-template-columns: repeat(3, 1fr);
+        }
+
+        .movement-controls {
+            grid-template-columns: repeat(2, 1fr);
+        }
+
+        .rotation-controls {
+            grid-template-columns: repeat(2, 1fr);
+        }
+
+        .emergency-controls {
+            grid-template-columns: 1fr;
+        }
+
+        button {
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 0.9em;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-success {
+            background: linear-gradient(135deg, #2ed573 0%, #17a2b8 100%);
+            color: white;
+        }
+
+        .btn-warning {
+            background: linear-gradient(135deg, #ffa726 0%, #fb8c00 100%);
+            color: white;
+        }
+
+        .btn-danger {
+            background: linear-gradient(135deg, #ff4757 0%, #c44569 100%);
+            color: white;
+        }
+
+        button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .telemetry {
+            background: rgba(0, 0, 0, 0.2);
+            border-radius: 10px;
+            padding: 15px;
+        }
+
+        .telemetry-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+        }
+
+        .telemetry-item {
+            text-align: center;
+            padding: 8px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 5px;
+        }
+
+        .telemetry-label {
+            font-size: 0.8em;
+            opacity: 0.8;
+            margin-bottom: 4px;
+        }
+
+        .telemetry-value {
+            font-size: 1.2em;
+            font-weight: 600;
+        }
+
+        .speed-control {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .speed-control input {
+            flex: 1;
+            padding: 8px;
+            border: none;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.2);
+            color: white;
+        }
+
+        .speed-control input::placeholder {
+            color: rgba(255, 255, 255, 0.7);
+        }
+
+        .info-panel {
+            margin-top: 20px;
+            padding: 15px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            font-size: 0.9em;
+            line-height: 1.5;
+        }
+
+        @media (max-width: 1024px) {
+            .container {
+                grid-template-columns: 1fr;
+                grid-template-rows: 1fr auto;
+            }
+            
+            .control-panel {
+                max-height: 400px;
+                overflow-y: auto;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="main-panel">
+            <div class="connection-status">
+                <div class="status-indicator" id="statusIndicator"></div>
+                <span id="connectionStatus">Disconnected</span>
+                <button id="connectBtn" class="btn-primary" style="margin-left: auto;">Connect</button>
+            </div>
+            
+            <div class="video-container">
+                <canvas id="videoCanvas" width="960" height="720" style="display: none;"></canvas>
+                <div class="video-placeholder" id="videoPlaceholder">
+                    <h2>Tello Camera Feed</h2>
+                    <p>Connect to drone and start video stream to see camera feed</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="control-panel">
+            <div class="control-section">
+                <h3>Flight Controls</h3>
+                <div class="button-group flight-controls">
+                    <button id="takeoffBtn" class="btn-success" disabled>Take Off</button>
+                    <button id="landBtn" class="btn-warning" disabled>Land</button>
+                    <button id="emergencyBtn" class="btn-danger">Emergency</button>
+                </div>
+            </div>
+
+            <div class="control-section">
+                <h3>Movement Controls</h3>
+                <div class="button-group movement-controls">
+                    <button id="forwardBtn" class="btn-primary" disabled>Forward</button>
+                    <button id="backBtn" class="btn-primary" disabled>Back</button>
+                    <button id="leftBtn" class="btn-primary" disabled>Left</button>
+                    <button id="rightBtn" class="btn-primary" disabled>Right</button>
+                    <button id="upBtn" class="btn-primary" disabled>Up</button>
+                    <button id="downBtn" class="btn-primary" disabled>Down</button>
+                </div>
+            </div>
+
+            <div class="control-section">
+                <h3>Rotation Controls</h3>
+                <div class="button-group rotation-controls">
+                    <button id="rotateCwBtn" class="btn-primary" disabled>Rotate Right</button>
+                    <button id="rotateCcwBtn" class="btn-primary" disabled>Rotate Left</button>
+                </div>
+            </div>
+
+            <div class="control-section">
+                <h3>Flip Controls</h3>
+                <div class="button-group movement-controls">
+                    <button id="flipForwardBtn" class="btn-warning" disabled>Flip Forward</button>
+                    <button id="flipBackBtn" class="btn-warning" disabled>Flip Back</button>
+                    <button id="flipLeftBtn" class="btn-warning" disabled>Flip Left</button>
+                    <button id="flipRightBtn" class="btn-warning" disabled>Flip Right</button>
+                </div>
+            </div>
+
+            <div class="control-section">
+                <h3>Speed Control</h3>
+                <div class="speed-control">
+                    <input type="range" id="speedSlider" min="10" max="100" value="50" disabled>
+                    <span id="speedValue">50</span>
+                </div>
+            </div>
+
+            <div class="control-section">
+                <h3>Video Stream</h3>
+                <div class="button-group">
+                    <button id="startVideoBtn" class="btn-success" disabled>Start Video</button>
+                    <button id="stopVideoBtn" class="btn-danger" disabled>Stop Video</button>
+                </div>
+            </div>
+
+            <div class="telemetry">
+                <h3>Telemetry Data</h3>
+                <div class="telemetry-grid">
+                    <div class="telemetry-item">
+                        <div class="telemetry-label">Battery</div>
+                        <div class="telemetry-value" id="battery">--</div>
+                    </div>
+                    <div class="telemetry-item">
+                        <div class="telemetry-label">Altitude</div>
+                        <div class="telemetry-value" id="altitude">--</div>
+                    </div>
+                    <div class="telemetry-item">
+                        <div class="telemetry-label">Temperature</div>
+                        <div class="telemetry-value" id="temperature">--</div>
+                    </div>
+                    <div class="telemetry-item">
+                        <div class="telemetry-label">WiFi Signal</div>
+                        <div class="telemetry-value" id="wifi">--</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>
