@@ -4,7 +4,11 @@ class TelloControlPanel {
         this.connected = false;
         this.videoCanvas = document.getElementById('videoCanvas');
         this.videoContext = this.videoCanvas.getContext('2d');
-        
+        this.isRecording = false;
+        this.showFPS = true;
+        this.lastFPSUpdate = null;
+        this.frameCount = 0;
+
         this.initializeEventListeners();
         this.initializeSocketEvents();
     }
@@ -102,6 +106,29 @@ class TelloControlPanel {
             this.sendCommand('stopVideo');
         });
 
+        // Video capture controls
+        document.getElementById('screenshotBtn').addEventListener('click', () => {
+            this.takeScreenshot();
+        });
+
+        document.getElementById('recordBtn').addEventListener('click', () => {
+            this.toggleRecording();
+        });
+
+        // Video quality control
+        const qualitySlider = document.getElementById('qualitySlider');
+        const qualityValue = document.getElementById('qualityValue');
+
+        qualitySlider.addEventListener('input', (e) => {
+            const quality = e.target.value;
+            qualityValue.textContent = quality;
+        });
+
+        qualitySlider.addEventListener('change', (e) => {
+            const quality = parseInt(e.target.value);
+            this.setVideoQuality(quality);
+        });
+
         // Keyboard controls
         document.addEventListener('keydown', (e) => {
             if (!this.connected) return;
@@ -165,6 +192,72 @@ class TelloControlPanel {
             console.error('Drone error:', error);
             this.showNotification('Error: ' + error, 'error');
         });
+
+        // Screenshot events
+        this.socket.on('screenshot_saved', (data) => {
+            console.log('Screenshot saved:', data);
+            this.showNotification('Screenshot saved!', 'success');
+        });
+
+        // Recording events
+        this.socket.on('recording_started', (data) => {
+            console.log('Recording started:', data);
+            this.isRecording = true;
+            this.updateRecordingUI();
+            this.showNotification('Recording started', 'success');
+        });
+
+        this.socket.on('recording_stopped', (data) => {
+            console.log('Recording stopped:', data);
+            this.isRecording = false;
+            this.updateRecordingUI();
+            this.showNotification(`Recording saved: ${data.frames} frames`, 'success');
+        });
+
+        // Video stats events
+        this.socket.on('video_stats', (stats) => {
+            console.log('Video stats:', stats);
+        });
+    }
+
+    updateRecordingUI() {
+        const recordBtn = document.getElementById('recordBtn');
+        if (recordBtn) {
+            if (this.isRecording) {
+                recordBtn.textContent = 'Stop Recording';
+                recordBtn.classList.remove('btn-success');
+                recordBtn.classList.add('btn-danger');
+            } else {
+                recordBtn.textContent = 'Start Recording';
+                recordBtn.classList.remove('btn-danger');
+                recordBtn.classList.add('btn-success');
+            }
+        }
+    }
+
+    takeScreenshot() {
+        this.socket.emit('take_screenshot', {});
+    }
+
+    toggleRecording() {
+        if (this.isRecording) {
+            this.socket.emit('stop_recording');
+        } else {
+            this.socket.emit('start_recording', {});
+        }
+    }
+
+    setVideoQuality(quality) {
+        this.socket.emit('set_video_quality', { quality: quality });
+    }
+
+    toggleFPS() {
+        this.showFPS = !this.showFPS;
+        if (!this.showFPS) {
+            // Clear FPS display
+            this.lastFPSUpdate = null;
+            this.frameCount = 0;
+        }
     }
 
     connect() {
@@ -214,14 +307,16 @@ class TelloControlPanel {
         const controlButtons = [
             'takeoffBtn', 'landBtn', 'forwardBtn', 'backBtn', 'leftBtn', 'rightBtn',
             'upBtn', 'downBtn', 'rotateCwBtn', 'rotateCcwBtn', 'flipForwardBtn',
-            'flipBackBtn', 'flipLeftBtn', 'flipRightBtn', 'startVideoBtn', 'stopVideoBtn'
+            'flipBackBtn', 'flipLeftBtn', 'flipRightBtn', 'startVideoBtn', 'stopVideoBtn',
+            'screenshotBtn', 'recordBtn'
         ];
-        
+
         controlButtons.forEach(id => {
             document.getElementById(id).disabled = !enabled;
         });
-        
+
         document.getElementById('speedSlider').disabled = !enabled;
+        document.getElementById('qualitySlider').disabled = !enabled;
     }
 
     updateTelemetry(data) {
@@ -244,27 +339,56 @@ class TelloControlPanel {
     }
 
     displayVideoFrame(frameData) {
-        // For now, just show that video is being received
-        // In a real implementation, you'd decode the H.264 stream
+        // Hide placeholder and show canvas
         const placeholder = document.getElementById('videoPlaceholder');
         const canvas = document.getElementById('videoCanvas');
-        
+
         if (placeholder.style.display !== 'none') {
             placeholder.style.display = 'none';
             canvas.style.display = 'block';
         }
-        
-        // Draw a simple pattern to show video activity
-        const ctx = this.videoContext;
-        ctx.fillStyle = '#333';
-        ctx.fillRect(0, 0, this.videoCanvas.width, this.videoCanvas.height);
-        
-        ctx.fillStyle = '#fff';
-        ctx.font = '24px Arial';
-        ctx.textAlign = 'center';
-        ctx.fillText('Video Stream Active', this.videoCanvas.width / 2, this.videoCanvas.height / 2);
-        ctx.fillText(`Frame received: ${new Date().toLocaleTimeString()}`, 
-                    this.videoCanvas.width / 2, this.videoCanvas.height / 2 + 40);
+
+        // Decode base64 JPEG and draw to canvas
+        const img = new Image();
+        img.onload = () => {
+            // Draw image to canvas
+            this.videoContext.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+            // Update FPS counter if enabled
+            if (this.showFPS) {
+                this.updateFPS();
+            }
+        };
+
+        // Set image source to base64 JPEG data
+        img.src = 'data:image/jpeg;base64,' + frameData.data;
+    }
+
+    updateFPS() {
+        const now = Date.now();
+        if (this.lastFPSUpdate) {
+            const elapsed = now - this.lastFPSUpdate;
+            this.frameCount++;
+
+            if (elapsed >= 1000) { // Update every second
+                const fps = Math.round((this.frameCount / elapsed) * 1000);
+
+                // Draw FPS counter on canvas
+                const ctx = this.videoContext;
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+                ctx.fillRect(10, 10, 100, 30);
+                ctx.fillStyle = '#0f0';
+                ctx.font = '18px monospace';
+                ctx.textAlign = 'left';
+                ctx.fillText(`FPS: ${fps}`, 20, 32);
+
+                this.frameCount = 0;
+                this.lastFPSUpdate = now;
+            }
+        } else {
+            this.lastFPSUpdate = now;
+            this.frameCount = 0;
+        }
     }
 
     showNotification(message, type = 'info') {

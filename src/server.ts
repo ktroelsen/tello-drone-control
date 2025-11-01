@@ -74,6 +74,84 @@ class TelloWebServer {
                 }
             });
 
+            // Handle screenshot request
+            socket.on('take_screenshot', async (data) => {
+                try {
+                    const screenshotPath = await this.telloService.takeScreenshot(data?.filename);
+                    socket.emit('screenshot_saved', {
+                        path: screenshotPath,
+                        message: 'Screenshot saved successfully'
+                    });
+                    console.log('Screenshot taken:', screenshotPath);
+                } catch (error) {
+                    const errorMessage = error instanceof Error ? error.message : 'Screenshot failed';
+                    socket.emit('error', 'Screenshot error: ' + errorMessage);
+                }
+            });
+
+            // Handle start recording
+            socket.on('start_recording', (data) => {
+                try {
+                    const recordingPath = this.telloService.startRecording(data?.filename);
+                    socket.emit('recording_started', {
+                        path: recordingPath,
+                        message: 'Recording started'
+                    });
+                    console.log('Recording started:', recordingPath);
+                } catch (error) {
+                    const errorMessage = error instanceof Error ? error.message : 'Recording start failed';
+                    socket.emit('error', 'Recording error: ' + errorMessage);
+                }
+            });
+
+            // Handle stop recording
+            socket.on('stop_recording', () => {
+                try {
+                    const result = this.telloService.stopRecording();
+                    if (result) {
+                        socket.emit('recording_stopped', {
+                            path: result.path,
+                            frames: result.frames,
+                            message: `Recording saved: ${result.frames} frames`
+                        });
+                        console.log('Recording stopped:', result);
+                    } else {
+                        socket.emit('error', 'No active recording');
+                    }
+                } catch (error) {
+                    const errorMessage = error instanceof Error ? error.message : 'Recording stop failed';
+                    socket.emit('error', 'Recording error: ' + errorMessage);
+                }
+            });
+
+            // Handle video quality change
+            socket.on('set_video_quality', (data) => {
+                try {
+                    const quality = parseInt(data.quality);
+                    if (quality < 1 || quality > 100) {
+                        socket.emit('error', 'Quality must be between 1 and 100');
+                        return;
+                    }
+                    this.telloService.setVideoQuality(quality);
+                    socket.emit('commandResponse', `Video quality set to ${quality}`);
+                    console.log('Video quality changed to:', quality);
+                } catch (error) {
+                    const errorMessage = error instanceof Error ? error.message : 'Quality change failed';
+                    socket.emit('error', 'Quality error: ' + errorMessage);
+                }
+            });
+
+            // Handle video stats request
+            socket.on('get_video_stats', () => {
+                try {
+                    const stats = this.telloService.getVideoStats();
+                    socket.emit('video_stats', stats);
+                } catch (error) {
+                    const errorMessage = error instanceof Error ? error.message : 'Stats retrieval failed';
+                    socket.emit('error', 'Stats error: ' + errorMessage);
+                }
+            });
+
             // Handle client disconnection
             socket.on('disconnect', () => {
                 console.log('Client disconnected:', socket.id);
@@ -88,10 +166,14 @@ class TelloWebServer {
         });
 
         // Forward video frames to all connected clients
-        this.telloService.on('videoFrame', (frameData) => {
+        this.telloService.on('videoFrame', (frame) => {
+            // Frame is already a VideoFrame object with JPEG data
             this.io.emit('videoFrame', {
-                data: frameData.toString('base64'),
-                timestamp: Date.now()
+                data: frame.data.toString('base64'),
+                timestamp: frame.timestamp,
+                width: frame.width,
+                height: frame.height,
+                format: frame.format
             });
         });
 

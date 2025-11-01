@@ -1,5 +1,6 @@
 import dgram from 'dgram';
 import { EventEmitter } from 'events';
+import VideoDecoder, { VideoFrame } from './videoDecoder.js';
 
 export interface TelloState {
     battery: number;
@@ -15,7 +16,7 @@ export interface TelloState {
 class TelloService extends EventEmitter {
     private commandSocket: dgram.Socket;
     private stateSocket: dgram.Socket;
-    private videoSocket: dgram.Socket;
+    private videoDecoder: VideoDecoder | null = null;
     private connected: boolean = false;
     private droneIP: string = '192.168.10.1';
     private commandPort: number = 8889;
@@ -27,8 +28,7 @@ class TelloService extends EventEmitter {
         super();
         this.commandSocket = dgram.createSocket('udp4');
         this.stateSocket = dgram.createSocket('udp4');
-        this.videoSocket = dgram.createSocket('udp4');
-        
+
         this.setupEventHandlers();
     }
 
@@ -48,18 +48,45 @@ class TelloService extends EventEmitter {
             this.emit('stateUpdate', state);
         });
 
-        // Video socket events
-        this.videoSocket.on('message', (msg, rinfo) => {
-            // Emit raw video data for processing
-            this.emit('videoFrame', msg);
-        });
-
         // Error handling
-        [this.commandSocket, this.stateSocket, this.videoSocket].forEach(socket => {
+        [this.commandSocket, this.stateSocket].forEach(socket => {
             socket.on('error', (err) => {
                 console.error('Socket error:', err);
                 this.emit('error', err);
             });
+        });
+    }
+
+    private setupVideoDecoder() {
+        if (this.videoDecoder) {
+            return; // Already initialized
+        }
+
+        this.videoDecoder = new VideoDecoder({
+            port: this.videoPort,
+            quality: 80,
+            width: 960,
+            height: 720,
+            frameRate: 0 // No limit
+        });
+
+        // Forward decoded video frames
+        this.videoDecoder.on('frame', (frame: VideoFrame) => {
+            this.emit('videoFrame', frame);
+        });
+
+        // Forward video decoder events
+        this.videoDecoder.on('error', (err) => {
+            console.error('Video decoder error:', err);
+            this.emit('error', err);
+        });
+
+        this.videoDecoder.on('started', () => {
+            console.log('Video decoder started');
+        });
+
+        this.videoDecoder.on('stopped', () => {
+            console.log('Video decoder stopped');
         });
     }
 
@@ -124,23 +151,19 @@ class TelloService extends EventEmitter {
         try {
             // Bind sockets
             this.stateSocket.bind(this.statePort);
-            this.videoSocket.bind(this.videoPort);
-            
+
             // Send initial command to establish connection
             await this.sendCommand('command');
-            
+
             // Wait for response
             const response = await this.waitForResponse(3000);
             if (response === 'ok') {
                 this.connected = true;
                 console.log('Successfully connected to Tello drone');
-                
-                // Start streaming telemetry data
-                await this.sendCommand('streamon');
-                
+
                 return true;
             }
-            
+
             return false;
         } catch (error) {
             console.error('Failed to connect to Tello drone:', error);
@@ -247,11 +270,59 @@ class TelloService extends EventEmitter {
 
     // Video streaming
     async startVideoStream(): Promise<void> {
+        // Setup and start video decoder
+        this.setupVideoDecoder();
+
+        if (this.videoDecoder) {
+            await this.videoDecoder.start();
+        }
+
+        // Tell drone to start streaming
         await this.sendCommand('streamon');
     }
 
     async stopVideoStream(): Promise<void> {
         await this.sendCommand('streamoff');
+
+        if (this.videoDecoder) {
+            this.videoDecoder.stop();
+        }
+    }
+
+    // Video decoder control methods
+    async takeScreenshot(filename?: string): Promise<string> {
+        if (!this.videoDecoder) {
+            throw new Error('Video decoder not initialized');
+        }
+        return this.videoDecoder.takeScreenshot(filename);
+    }
+
+    startRecording(filename?: string): string {
+        if (!this.videoDecoder) {
+            throw new Error('Video decoder not initialized');
+        }
+        return this.videoDecoder.startRecording(filename);
+    }
+
+    stopRecording(): { path: string; frames: number } | null {
+        if (!this.videoDecoder) {
+            return null;
+        }
+        return this.videoDecoder.stopRecording();
+    }
+
+    setVideoQuality(quality: number): void {
+        if (!this.videoDecoder) {
+            throw new Error('Video decoder not initialized');
+        }
+        this.videoDecoder.setQuality(quality);
+    }
+
+    getVideoStats() {
+        if (!this.videoDecoder) {
+            return null;
+        }
+        return this.videoDecoder.getStats();
     }
 
     // State getters
@@ -265,10 +336,17 @@ class TelloService extends EventEmitter {
 
     // Cleanup
     disconnect(): void {
+        this.connected = false;
+
+        // Stop video decoder
+        if (this.videoDecoder) {
+            this.videoDecoder.stop();
+            this.videoDecoder = null;
+        }
+
+        // Close sockets
         this.commandSocket.close();
         this.stateSocket.close();
-        this.videoSocket.close();
-        this.connected = false;
     }
 }
 
